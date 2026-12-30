@@ -62,13 +62,13 @@ async def test_camera_light_select(hass: HomeAssistant, mqtt_mock: Any) -> None:
     mqtt_mock.async_publish.assert_called_once_with(
         "frigate/front_door/light/set", "infrared", 0, False
     )
-    assert hass.states.get(entity_id).state == "unknown"
+    assert hass.states.is_state(entity_id, "unknown")
     async_fire_mqtt_message(hass, topic, json.dumps({**data, "mode": "infrared"}))
     await hass.async_block_till_done()
-    assert hass.states.get(entity_id).state == "infrared"
+    assert hass.states.is_state(entity_id, "infrared")
     async_fire_mqtt_message(hass, topic, "")
     await hass.async_block_till_done()
-    assert hass.states.get(entity_id).state == "unavailable"
+    assert hass.states.is_state(entity_id, "unavailable")
 
 
 async def test_profile_select_state(hass: HomeAssistant) -> None:
