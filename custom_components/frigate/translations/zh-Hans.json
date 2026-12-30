@@ -42,6 +42,11 @@
     }
   },
   "entity": {
+    "media_player": {
+      "speaker": {
+        "name": "扬声器"
+      }
+    },
     "select": {
       "supplement_light": {
         "name": "补光灯",

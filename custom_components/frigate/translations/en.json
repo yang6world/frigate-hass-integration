@@ -57,6 +57,11 @@
     }
   },
   "entity": {
+    "media_player": {
+      "speaker": {
+        "name": "Speaker"
+      }
+    },
     "select": {
       "profile": {
         "state": {

@@ -51,6 +51,11 @@
     }
   },
   "entity": {
+    "media_player": {
+      "speaker": {
+        "name": "揚聲器"
+      }
+    },
     "select": {
       "profile": {
         "state": {

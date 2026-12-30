@@ -16,7 +16,18 @@ CAMERA = "camera"
 IMAGE = "image"
 SELECT = "select"
 UPDATE = "update"
-PLATFORMS = [SENSOR, CAMERA, IMAGE, NUMBER, SELECT, SWITCH, BINARY_SENSOR, UPDATE]
+MEDIA_PLAYER = "media_player"
+PLATFORMS = [
+    SENSOR,
+    CAMERA,
+    IMAGE,
+    NUMBER,
+    SELECT,
+    SWITCH,
+    BINARY_SENSOR,
+    UPDATE,
+    MEDIA_PLAYER,
+]
 
 # Device Classes
 # This device class does not exist in HA, but we use it to be able
@@ -29,6 +40,8 @@ MS = "ms"
 S = "s"
 
 # Attributes
+ATTR_SPEAKERS = "speakers"
+ATTR_ADD_SPEAKER = "add_speaker"
 ATTR_CLIENT = "client"
 ATTR_CLIENT_ID = "client_id"
 ATTR_CONFIG = "config"

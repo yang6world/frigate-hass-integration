@@ -37,6 +37,11 @@ async def test_camera_light_select(hass: HomeAssistant, mqtt_mock: Any) -> None:
     unique_id = f"{TEST_CONFIG_ENTRY_ID}:select:front_door_supplement_light"
     registry = er.async_get(hass)
     assert not registry.async_get_entity_id(SELECT_DOMAIN, DOMAIN, unique_id)
+    for invalid in ("broken", "[]", '{"options":true}'):
+        async_fire_mqtt_message(hass, topic, invalid)
+    async_fire_mqtt_message(hass, "frigate/missing/light/state", '{"options":["off"]}')
+    await hass.async_block_till_done()
+    assert not registry.async_get_entity_id(SELECT_DOMAIN, DOMAIN, unique_id)
     data = {"options": ["infrared", "off"], "available": True, "mode": "auto"}
     async_fire_mqtt_message(hass, topic, json.dumps(data))
     await hass.async_block_till_done()

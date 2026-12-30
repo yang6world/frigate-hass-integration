@@ -19,10 +19,10 @@ from . import (
     ReceiveMessage,
     decode_if_necessary,
     get_cameras,
-    get_friendly_name,
     get_frigate_device_identifier,
-    get_frigate_via_device,
     get_frigate_entity_unique_id,
+    get_frigate_friendly_name,
+    get_frigate_via_device,
     verify_frigate_version,
 )
 from .const import ATTR_CONFIG, DOMAIN, NAME, PROFILE_NONE
@@ -88,6 +88,7 @@ class FrigateLightSelect(FrigateMQTTEntity, SelectEntity):
     def __init__(self, entry: ConfigEntry, config: dict[str, Any], camera: str) -> None:
         super().__init__(entry, config, {})
         self._camera = camera
+        self._set_entity_id("select", camera, "supplement_light")
         self._attr_unique_id = get_frigate_entity_unique_id(
             entry.entry_id, "select", f"{camera}_supplement_light"
         )
@@ -103,7 +104,7 @@ class FrigateLightSelect(FrigateMQTTEntity, SelectEntity):
                 get_frigate_device_identifier(self._config_entry, self._camera)
             },
             **get_frigate_via_device(self.hass, self._config_entry),
-            "name": get_friendly_name(self._camera),
+            "name": get_frigate_friendly_name(self.frigate_config, self._camera),
             "model": self._get_model(),
             "manufacturer": NAME,
             "configuration_url": f"{self._config_entry.data.get(CONF_URL)}/cameras/{self._camera}",

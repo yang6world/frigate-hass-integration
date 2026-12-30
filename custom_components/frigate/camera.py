@@ -46,6 +46,7 @@ from . import (
     verify_frigate_version,
 )
 from .const import (
+    ATTR_ADD_SPEAKER,
     ATTR_CLIENT,
     ATTR_CONFIG,
     ATTR_COORDINATOR,
@@ -59,6 +60,7 @@ from .const import (
     ATTR_PLAYBACK_FACTOR,
     ATTR_PTZ_ACTION,
     ATTR_PTZ_ARGUMENT,
+    ATTR_SPEAKERS,
     ATTR_START_TIME,
     ATTR_SUB_LABEL,
     CONF_ENABLE_WEBRTC,
@@ -774,6 +776,13 @@ class FrigateCameraWebRTC(FrigateCamera):
         if (two_way_audio := _two_way_audio_from_stream(stream)) is None:
             return
         self._two_way_audio_known = True
+        data = self.hass.data[DOMAIN][self._config_entry.entry_id]
+        data.setdefault(ATTR_SPEAKERS, {})[self._cam_name] = (
+            stream_name,
+            two_way_audio,
+        )
+        if notify := data.get(ATTR_ADD_SPEAKER):
+            notify(self._cam_name, stream_name, two_way_audio)
         self._attr_camera_entity_capabilities = CameraEntityCapabilities(
             two_way_audio=two_way_audio
         )

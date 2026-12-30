@@ -25,6 +25,40 @@ Provides the following:
 - Services to control camera (manual events, PTZ control)
 - Support for multiple Frigate instances.
 
+## Camera speakers
+
+An audio backchannel on a Frigate go2rtc stream enables a
+`media_player.<camera>_speaker` entity. It supports HA audio media sources,
+TTS, direct HTTP(S) audio URLs and `media_player.media_stop`. It does not
+interrupt an active announcement. Use a WebRTC-compatible return codec
+such as PCMA, PCMU or Opus. HA needs FFmpeg on its PATH and network
+access to Frigate's WebRTC candidates, normally port 8555/UDP. HA reads the
+audio and sends it over WebRTC. The camera does not need the media URL.
+
+Enable the integration's WebRTC option on Home Assistant 2026.11 or later
+for the native camera microphone. For HCNetSDK speakers use a Frigate build
+with the SDK backchannel, configure a dedicated go2rtc live stream, set
+`camera_events.source: hcnetsdk` and `camera_events.talk: true`, and restart
+Frigate. Remove any previous external speaker bridge for that stream.
+
+```yaml
+action: media_player.play_media
+target:
+  entity_id: media_player.entrance_speaker
+data:
+  media_content_id: media-source://media_source/local/doorbell.mp3
+  media_content_type: music
+```
+
+```yaml
+action: tts.speak
+target:
+  entity_id: tts.piper
+data:
+  media_player_entity_id: media_player.entrance_speaker
+  message: "Someone is at the door."
+```
+
 ## Installation
 
 Easiest install is via [HACS](https://hacs.xyz/):
