@@ -62,6 +62,15 @@
         "state": {
           "none": "Base Config"
         }
+      },
+      "supplement_light": {
+        "name": "Supplement light",
+        "state": {
+          "infrared": "Infrared",
+          "white": "White light",
+          "smart": "Smart",
+          "off": "Off"
+        }
       }
     }
   }

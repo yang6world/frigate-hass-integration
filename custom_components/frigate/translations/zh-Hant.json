@@ -56,6 +56,15 @@
         "state": {
           "none": "基本設定"
         }
+      },
+      "supplement_light": {
+        "name": "補光燈",
+        "state": {
+          "infrared": "紅外",
+          "white": "白光",
+          "smart": "智慧",
+          "off": "關閉"
+        }
       }
     }
   }

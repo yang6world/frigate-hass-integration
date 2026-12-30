@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
-from homeassistant.components.mqtt import async_publish
+from homeassistant.components.mqtt import async_publish, async_subscribe
 from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_URL
@@ -17,7 +18,10 @@ from . import (
     FrigateMQTTEntity,
     ReceiveMessage,
     decode_if_necessary,
+    get_cameras,
+    get_friendly_name,
     get_frigate_device_identifier,
+    get_frigate_via_device,
     get_frigate_entity_unique_id,
     verify_frigate_version,
 )
@@ -41,6 +45,89 @@ async def async_setup_entry(
             entities.append(FrigateProfileSelect(entry, frigate_config, profiles))
 
     async_add_entities(entities)
+
+    cameras = get_cameras(frigate_config)
+    prefix = frigate_config["mqtt"]["topic_prefix"]
+    lights: dict[str, FrigateLightSelect] = {}
+
+    @callback
+    def discover_light(msg: ReceiveMessage) -> None:
+        camera = msg.topic.removeprefix(prefix + "/").removesuffix("/light/state")
+        if camera not in cameras:
+            return
+        try:
+            data = json.loads(msg.payload or "{}")
+        except (ValueError, TypeError, RecursionError):
+            return
+        if not isinstance(data, dict) or not isinstance(data.get("options", []), list):
+            return
+        modes = [
+            mode
+            for mode in ("infrared", "white", "smart", "off")
+            if mode in data.get("options", [])
+        ]
+        if camera in lights:
+            lights[camera].update_light(data, modes)
+        elif modes:
+            light = FrigateLightSelect(entry, frigate_config, camera)
+            lights[camera] = light
+            light.update_light(data, modes)
+            async_add_entities([light])
+
+    entry.async_on_unload(
+        await async_subscribe(hass, f"{prefix}/+/light/state", discover_light)
+    )
+
+
+class FrigateLightSelect(FrigateMQTTEntity, SelectEntity):
+    """A camera's advertised supplement light modes."""
+
+    _attr_translation_key = "supplement_light"
+    _attr_icon = "mdi:lightbulb-auto"
+
+    def __init__(self, entry: ConfigEntry, config: dict[str, Any], camera: str) -> None:
+        super().__init__(entry, config, {})
+        self._camera = camera
+        self._attr_unique_id = get_frigate_entity_unique_id(
+            entry.entry_id, "select", f"{camera}_supplement_light"
+        )
+        self._command_topic = f"{config['mqtt']['topic_prefix']}/{camera}/light/set"
+        self._online = False
+        self._pending = False
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        """Attach to the existing Frigate camera device."""
+        return {
+            "identifiers": {
+                get_frigate_device_identifier(self._config_entry, self._camera)
+            },
+            **get_frigate_via_device(self.hass, self._config_entry),
+            "name": get_friendly_name(self._camera),
+            "model": self._get_model(),
+            "manufacturer": NAME,
+            "configuration_url": f"{self._config_entry.data.get(CONF_URL)}/cameras/{self._camera}",
+        }
+
+    @property
+    def available(self) -> bool:
+        return self._online and super().available
+
+    @callback
+    def update_light(self, data: dict[str, Any], modes: list[str]) -> None:
+        """Keep unselectable states such as Yi AUTO and unreported ONVIF states unknown."""
+        self._online = data.get("available") is True and bool(modes)
+        self._pending = bool(data.get("pending"))
+        self._attr_options = modes
+        mode = data.get("mode")
+        self._attr_current_option = mode if mode in modes else None
+        if self.hass and self.entity_id:
+            self.async_write_ha_state()
+
+    async def async_select_option(self, option: str) -> None:
+        """Send a non-retained command. The next state message confirms it."""
+        if self.available and not self._pending and option in self.options:
+            await async_publish(self.hass, self._command_topic, option, 0, False)
 
 
 class FrigateProfileSelect(FrigateMQTTEntity, SelectEntity):

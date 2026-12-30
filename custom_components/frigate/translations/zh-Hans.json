@@ -34,5 +34,18 @@
     "abort": {
       "only_advanced_options": "高级模式已禁用，且只有高级选项可用"
     }
+  },
+  "entity": {
+    "select": {
+      "supplement_light": {
+        "name": "补光灯",
+        "state": {
+          "infrared": "红外",
+          "white": "白光",
+          "smart": "智能",
+          "off": "关闭"
+        }
+      }
+    }
   }
 }

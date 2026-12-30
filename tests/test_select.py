@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
@@ -27,6 +28,42 @@ from . import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+
+async def test_camera_light_select(hass: HomeAssistant, mqtt_mock: Any) -> None:
+    """Create the camera select only after receiving advertised light modes."""
+    await setup_mock_frigate_config_entry(hass)
+    topic = "frigate/front_door/light/state"
+    unique_id = f"{TEST_CONFIG_ENTRY_ID}:select:front_door_supplement_light"
+    registry = er.async_get(hass)
+    assert not registry.async_get_entity_id(SELECT_DOMAIN, DOMAIN, unique_id)
+    data = {"options": ["infrared", "off"], "available": True, "mode": "auto"}
+    async_fire_mqtt_message(hass, topic, json.dumps(data))
+    await hass.async_block_till_done()
+    async_fire_mqtt_message(hass, "frigate/available", "online")
+    await hass.async_block_till_done()
+    entity_id = registry.async_get_entity_id(SELECT_DOMAIN, DOMAIN, unique_id)
+    assert entity_id
+    state = hass.states.get(entity_id)
+    assert state and state.state == "unknown"
+    assert state.attributes["options"] == ["infrared", "off"]
+    mqtt_mock.async_publish.reset_mock()
+    await hass.services.async_call(
+        SELECT_DOMAIN,
+        SERVICE_SELECT_OPTION,
+        {ATTR_ENTITY_ID: entity_id, "option": "infrared"},
+        blocking=True,
+    )
+    mqtt_mock.async_publish.assert_called_once_with(
+        "frigate/front_door/light/set", "infrared", 0, False
+    )
+    assert hass.states.get(entity_id).state == "unknown"
+    async_fire_mqtt_message(hass, topic, json.dumps({**data, "mode": "infrared"}))
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "infrared"
+    async_fire_mqtt_message(hass, topic, "")
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "unavailable"
 
 
 async def test_profile_select_state(hass: HomeAssistant) -> None:
