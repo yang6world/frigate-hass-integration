@@ -599,6 +599,60 @@ async def test_on_demand_keeps_idle_camera_available(hass: HomeAssistant) -> Non
     assert stream and stream.endswith("/front_door")
     client.async_get_go2rtc_stream.assert_not_called()
 
+    # The robot card asks for capabilities again after opening live video.
+    with patch("custom_components.frigate.camera._async_handle_webrtc_offer") as offer:
+        offer.side_effect = HomeAssistantError("No answer")
+        with pytest.raises(HomeAssistantError):
+            await camera.async_handle_async_webrtc_offer(
+                "sdp", "failed", lambda _: None
+            )
+        client.async_get_go2rtc_stream.assert_not_called()
+        offer.side_effect = None
+        for session in ("watch", "talk"):
+            await camera.async_handle_async_webrtc_offer("sdp", session, lambda _: None)
+            await hass.async_block_till_done(wait_background_tasks=True)
+            assert getattr(camera, "_attr_camera_entity_capabilities") == CAPABILITIES(
+                two_way_audio=True
+            )
+    client.async_get_go2rtc_stream.assert_awaited_once_with("front_door")
+
+
+@pytest.mark.parametrize(
+    "first_response",
+    [FrigateApiClientError, {"producers": [{"medias": ["video, recvonly, H264"]}]}],
+)
+@pytest.mark.usefixtures("capabilities")
+async def test_on_demand_retries_only_on_new_live_view(
+    hass: HomeAssistant, first_response: Any
+) -> None:
+    """A failed probe must not wake the camera later or prevent a new session."""
+    config: dict[str, Any] = copy.deepcopy(TEST_CONFIG)
+    config["go2rtc"]["streams"] = {"robot_hd": "rtsp://example.invalid/hd"}
+    config["cameras"]["front_door"]["live"] = {
+        "mode": "on_demand",
+        "streams": {"HD": "robot_hd"},
+    }
+    client = _create_two_way_talk_client([first_response, BACKCHANNEL_STREAM])
+    client.async_get_config = AsyncMock(return_value=config)
+    camera = await _setup_two_way_audio_camera(hass, client)
+    with patch("custom_components.frigate.camera._async_handle_webrtc_offer"):
+        await camera.async_handle_async_webrtc_offer("sdp", "first", lambda _: None)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        client.async_get_go2rtc_stream.assert_awaited_once_with("robot_hd")
+        with patch(
+            "custom_components.frigate.camera.monotonic",
+            return_value=monotonic() + TWO_WAY_AUDIO_RETRY_SECONDS,
+        ):
+            async_fire_time_changed(hass, dt_util.utcnow() + SCAN_INTERVAL)
+            await hass.async_block_till_done(wait_background_tasks=True)
+        client.async_get_go2rtc_stream.assert_awaited_once_with("robot_hd")
+        await camera.async_handle_async_webrtc_offer("sdp", "retry", lambda _: None)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert client.async_get_go2rtc_stream.await_count == 2
+        assert getattr(camera, "_attr_camera_entity_capabilities") == CAPABILITIES(
+            two_way_audio=True
+        )
+
 
 @pytest.mark.parametrize(
     "first_response",

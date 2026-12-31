@@ -736,11 +736,11 @@ class FrigateCameraWebRTC(FrigateCamera):
         super()._handle_coordinator_update()
 
     @callback
-    def _async_check_two_way_audio(self) -> None:
-        """Start a two-way audio check unless it is known, running or not due."""
+    def _async_check_two_way_audio(self, *, live_view: bool = False) -> None:
+        """Probe on-demand cameras only when a live WebRTC offer succeeded."""
         if (
             CameraEntityCapabilities is None
-            or self._on_demand
+            or (self._on_demand and not live_view)
             or self._two_way_audio_known
             or (self._two_way_audio_task and not self._two_way_audio_task.done())
             or (
@@ -757,7 +757,8 @@ class FrigateCameraWebRTC(FrigateCamera):
             or not _frigate_version_at_least(self.coordinator.data, "0.14")
         ):
             return
-        self._two_way_audio_checked_at = monotonic()
+        if not self._on_demand:
+            self._two_way_audio_checked_at = monotonic()
         # go2rtc can take up to 35 seconds to probe, so don't block setup.
         self._two_way_audio_task = self._config_entry.async_create_background_task(
             self.hass,
@@ -777,7 +778,9 @@ class FrigateCameraWebRTC(FrigateCamera):
             return
         if (two_way_audio := _two_way_audio_from_stream(stream)) is None:
             return
-        self._two_way_audio_known = True
+        # A camera waking up may initially expose only the video track.
+        # Retry negative results only when the user opens another session.
+        self._two_way_audio_known = not self._on_demand or two_way_audio
         data = self.hass.data[DOMAIN][self._config_entry.entry_id]
         data.setdefault(ATTR_SPEAKERS, {})[self._cam_name] = (
             stream_name,
@@ -805,6 +808,8 @@ class FrigateCameraWebRTC(FrigateCamera):
             offer_sdp,
             send_message,
         )
+        if self._on_demand:
+            self._async_check_two_way_audio(live_view=True)
 
     async def async_on_webrtc_candidate(self, session_id: str, candidate: Any) -> None:
         """Ignore WebRTC candidates for Frigate cameras."""
