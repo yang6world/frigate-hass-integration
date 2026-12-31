@@ -35,6 +35,14 @@ such as PCMA, PCMU or Opus. HA needs FFmpeg on its PATH and network
 access to Frigate's WebRTC candidates, normally port 8555/UDP. HA reads the
 audio and sends it over WebRTC. The camera does not need the media URL.
 
+For a camera with `live.mode: on_demand`, HA registers the speaker from
+the configured go2rtc streams without connecting to the camera. You can
+play a notification before opening the live view. HA checks for an audio
+backchannel when playback is requested and reports an error if none of the
+configured streams support it. Playback may start video on the camera.
+Finishing or stopping playback closes the speaker session and leaves other
+viewers connected. On-demand playback uses native go2rtc backchannels only.
+
 Enable the integration's WebRTC option on Home Assistant 2026.11 or later
 for the native camera microphone. For HCNetSDK speakers use a Frigate build
 with the SDK backchannel, configure a dedicated go2rtc live stream, set

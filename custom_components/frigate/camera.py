@@ -248,6 +248,7 @@ class FrigateCamera(
         self._client_id = frigate_client_id
         self._frigate_config = frigate_config
         self._camera_config = camera_config
+        self._on_demand = camera_config.get("live", {}).get("mode") == "on_demand"
         self._cam_name = cam_name
         super().__init__(
             config_entry,
@@ -394,7 +395,7 @@ class FrigateCamera(
             # but it should be available for service calls
             return True
 
-        if self.coordinator.data:
+        if not self._on_demand and self.coordinator.data:
             if (
                 self.coordinator.data.get("cameras", {})
                 .get(self._cam_name, {})
@@ -739,6 +740,7 @@ class FrigateCameraWebRTC(FrigateCamera):
         """Start a two-way audio check unless it is known, running or not due."""
         if (
             CameraEntityCapabilities is None
+            or self._on_demand
             or self._two_way_audio_known
             or (self._two_way_audio_task and not self._two_way_audio_task.done())
             or (

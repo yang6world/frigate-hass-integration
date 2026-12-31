@@ -56,6 +56,14 @@
       "description": "Frigate needs the MQTT integration to receive events from the Frigate server. Set up MQTT with the same broker Frigate uses. Frigate will recover on its own."
     }
   },
+  "exceptions": {
+    "speaker_unavailable": {
+      "message": "Could not check the camera speaker. Check the camera connection and try again."
+    },
+    "speaker_unsupported": {
+      "message": "None of the configured go2rtc live streams support sending audio to this camera."
+    }
+  },
   "entity": {
     "media_player": {
       "speaker": {

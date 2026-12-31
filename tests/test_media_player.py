@@ -4,7 +4,7 @@ import asyncio
 from types import SimpleNamespace
 from typing import Any
 from unittest import IsolatedAsyncioTestCase
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock, call, patch
 
 from custom_components.frigate import media_player as mp, speaker
 from custom_components.frigate.speaker import PlaybackTrack
@@ -55,6 +55,89 @@ class TestSpeakers(IsolatedAsyncioTestCase):
         self.client.async_get_go2rtc_stream.assert_not_called()
         self.assertIsNone(self.entry.async_on_unload.call_args.args[0]())
         self.assertNotIn(mp.ATTR_ADD_SPEAKER, self.data)
+
+    async def test_on_demand_registers_without_speaker_probe(self) -> None:
+        self.data[mp.ATTR_CONFIG]["cameras"]["door"]["live"]["mode"] = "on_demand"
+        for enabled in (True, False):
+            self.entry.options = {mp.CONF_ENABLE_WEBRTC: enabled}
+            self.entities.clear()
+            await self.setup_platform()
+            self.data[mp.ATTR_ADD_SPEAKER]("door", "main", True)
+            await asyncio.sleep(0)
+            self.client.async_get_go2rtc_stream.assert_not_called()
+            self.assertEqual(len(self.entities), 1)
+            self.assertEqual(self.entities[0].entity_id, "media_player.door_speaker")
+
+    async def test_on_demand_only_uses_configured_streams(self) -> None:
+        config = self.data[mp.ATTR_CONFIG]
+        config["cameras"] = {
+            "missing": {"live": {"mode": "on_demand"}},
+            "main": {"live": {"mode": "on_demand"}, "enabled_in_config": False},
+        }
+        await self.setup_platform()
+        self.assertEqual(self.entities, [])
+        config["cameras"]["main"]["enabled_in_config"] = True
+        await self.setup_platform()
+        self.assertEqual(self.entities[0].entity_id, "media_player.main_speaker")
+        self.client.async_get_go2rtc_stream.assert_not_called()
+
+    async def test_on_demand_playback(self) -> None:
+        config = self.data[mp.ATTR_CONFIG]
+        config["cameras"]["door"]["live"] = {
+            "mode": "on_demand",
+            "streams": {"HD": "main", "SD": "sub"},
+        }
+        config["go2rtc"]["streams"]["sub"] = ["rtsp://test/sub"]
+        await self.setup_platform()
+        player = self.entities[0]
+        player.hass = self.hass
+        player.async_write_ha_state = Mock()
+        player._available = True
+        probe = self.client.async_get_go2rtc_stream
+        url = "http://example.invalid/a.wav"
+        no_talk = {"producers": [{"medias": ["video, recvonly, H264"]}]}
+
+        async def finish(session: Any, source: str, negotiate: Any, ready: Any) -> None:
+            ready.set_result(None)
+
+        with (
+            patch.object(mp, "play", AsyncMock(side_effect=finish)) as play,
+            patch.object(mp, "async_get_clientsession"),
+            patch.object(
+                mp, "async_process_play_media_url", side_effect=lambda _, u: u
+            ),
+        ):
+            with self.assertRaises(HomeAssistantError):
+                await player.async_play_media("music", "file:///invalid")
+            probe.assert_not_called()
+            for response, key in (
+                (no_talk, "speaker_unsupported"),
+                ({"producers": []}, "speaker_unavailable"),
+            ):
+                probe.return_value = response
+                with self.assertRaises(HomeAssistantError) as error:
+                    await player.async_play_media("music", url)
+                self.assertEqual(error.exception.translation_key, key)
+                self.assertEqual(player.state, MediaPlayerState.IDLE)
+            play.assert_not_called()
+            probe.reset_mock()
+            probe.side_effect = [
+                no_talk,
+                STREAM,
+                STREAM,
+                dict(STREAM, speaker_busy=True),
+            ]
+            for _ in range(2):
+                await player.async_play_media("music", url)
+                self.assertEqual(player._stream, "sub")
+                self.assertEqual(player.state, MediaPlayerState.IDLE)
+            with self.assertRaisesRegex(HomeAssistantError, "busy"):
+                await player.async_play_media("music", url)
+            self.assertEqual(play.await_count, 2)
+            self.assertEqual(
+                probe.await_args_list,
+                [call("main"), call("sub"), call("sub"), call("sub")],
+            )
 
     async def test_without_native_web_rtc(self) -> None:
         self.entry.options = {}
@@ -149,6 +232,9 @@ class TestSpeakers(IsolatedAsyncioTestCase):
         self.assertEqual(len(self.entities), 1)
 
     async def test_availability_and_offer(self) -> None:
+        self.enterContext(
+            patch.object(mp, "async_process_play_media_url", new=lambda _, url: url)
+        )
         self.entry.data = {mp.CONF_URL: "http://example.invalid"}
         self.data[mp.ATTR_SPEAKERS] = {"door": ("main", True)}
         await self.setup_platform()
@@ -183,7 +269,7 @@ class TestSpeakers(IsolatedAsyncioTestCase):
         job = asyncio.create_task(
             player.async_play_media("music", "http://example.invalid/a.wav")
         )
-        await pending.wait()
+        await asyncio.wait_for(pending.wait(), timeout=2)
         player._enabled_message(SimpleNamespace(payload=b"OFF"))
         with self.assertRaises(asyncio.CancelledError):
             await job

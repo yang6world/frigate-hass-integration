@@ -62,10 +62,12 @@ async def async_setup_entry(
     known: set[str] = set()
 
     @callback
-    def add(camera: str, stream: str) -> None:
+    def add(camera: str, stream: str, *alternates: str) -> None:
         if camera not in known:
             known.add(camera)
-            async_add_entities([CameraSpeaker(entry, config, client, camera, stream)])
+            async_add_entities(
+                [CameraSpeaker(entry, config, client, camera, stream, alternates)]
+            )
 
     async def discover(camera: str, streams: list[str]) -> None:
         while camera not in known:
@@ -89,10 +91,12 @@ async def async_setup_entry(
 
     @callback
     def register(camera: str, primary: str, supported: bool) -> None:
+        settings = config["cameras"][camera]
+        if settings.get("live", {}).get("mode") == "on_demand":
+            return
         if supported:
             add(camera, primary)
             return
-        settings = config["cameras"][camera]
         live = settings.get("live", {}).get("streams") or {}
         streams = [
             s
@@ -112,12 +116,20 @@ async def async_setup_entry(
         data.pop(ATTR_ADD_SPEAKER, None)
 
     entry.async_on_unload(unsubscribe)
-    if entry.options.get(CONF_ENABLE_WEBRTC, False):
-        for camera, result in data.get(ATTR_SPEAKERS, {}).items():
-            register(camera, *result)
-    else:
-        for camera in config["cameras"]:
+    for camera, settings in config["cameras"].items():
+        live = settings.get("live", {})
+        if live.get("mode") == "on_demand":
+            # Even a metadata probe can start a video call. Only use config here.
+            streams = live.get("streams") or {camera: camera}
+            candidates = [
+                name for name in dict.fromkeys(streams.values()) if name in available
+            ]
+            if candidates and settings.get("enabled_in_config", True):
+                add(camera, *candidates)
+        elif not entry.options.get(CONF_ENABLE_WEBRTC, False):
             register(camera, "", False)
+        elif result := data.get(ATTR_SPEAKERS, {}).get(camera):
+            register(camera, *result)
 
 
 def busy(stream: dict[str, Any]) -> bool:
@@ -152,10 +164,12 @@ class CameraSpeaker(FrigateMQTTEntity, MediaPlayerEntity):
         client: FrigateApiClient,
         camera: str,
         stream: str,
+        alternates: tuple[str, ...] = (),
     ) -> None:
         self._client = client
         self._camera = camera
         self._stream = stream
+        self._streams = (stream, *alternates)
         self._playback: asyncio.Task[None] | None = None
         self._enabled = config["cameras"][camera].get("enabled", True)
         super().__init__(
@@ -226,13 +240,36 @@ class CameraSpeaker(FrigateMQTTEntity, MediaPlayerEntity):
             raise HomeAssistantError("No camera WebRTC answer")
         return answers[0]
 
-    async def _play(self, media_id: str, ready: asyncio.Future[None]) -> None:
-        try:
-            stream = await self._client.async_get_go2rtc_stream(self._stream)
+    async def _select_stream(self) -> None:
+        """Check the last working stream first, without starting a retry loop."""
+        unknown = False
+        for name in dict.fromkeys((self._stream, *self._streams)):
+            try:
+                stream = await self._client.async_get_go2rtc_stream(name)
+            except FrigateApiClientError:
+                unknown = True
+                continue
             if busy(stream):
                 raise HomeAssistantError("Camera speaker is busy")
-            if not _two_way_audio_from_stream(stream):
-                raise HomeAssistantError("Camera speaker unavailable")
+            supported = _two_way_audio_from_stream(stream)
+            if supported:
+                self._stream = name
+                return
+            unknown |= supported is None or not stream.get("producers")
+        if unknown:
+            raise HomeAssistantError(
+                "Could not check the camera speaker",
+                translation_domain=DOMAIN,
+                translation_key="speaker_unavailable",
+            )
+        raise HomeAssistantError(
+            "No configured live stream supports audio backchannel",
+            translation_domain=DOMAIN,
+            translation_key="speaker_unsupported",
+        )
+
+    async def _play(self, media_id: str, ready: asyncio.Future[None]) -> None:
+        try:
             if media_source.is_media_source_id(media_id):
                 resolved = await media_source.async_resolve_media(
                     self.hass, media_id, self.entity_id
@@ -242,6 +279,7 @@ class CameraSpeaker(FrigateMQTTEntity, MediaPlayerEntity):
             parsed = URL(url)
             if parsed.scheme not in ("http", "https") or not parsed.host:
                 raise HomeAssistantError("Use an HA audio source or HTTP(S) URL")
+            await self._select_stream()
             await play(async_get_clientsession(self.hass), url, self._negotiate, ready)
         except Exception as exc:
             if not ready.done():

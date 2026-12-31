@@ -50,6 +50,14 @@
       "only_advanced_options": "進階模式已停用，且僅有進階選項"
     }
   },
+  "exceptions": {
+    "speaker_unavailable": {
+      "message": "無法檢查揚聲器，請確認攝影機連線後再試。"
+    },
+    "speaker_unsupported": {
+      "message": "此攝影機設定的 go2rtc 即時串流均不支援音訊回傳。"
+    }
+  },
   "entity": {
     "media_player": {
       "speaker": {

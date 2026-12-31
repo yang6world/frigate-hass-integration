@@ -41,6 +41,14 @@
       "description": "Frigate 需要通过 MQTT 集成接收 Frigate 服务器发送的事件。请设置 MQTT 集成，并连接到 Frigate 使用的同一台 MQTT 代理服务器。设置完成后，Frigate 会自动恢复。"
     }
   },
+  "exceptions": {
+    "speaker_unavailable": {
+      "message": "无法检查扬声器，请确认相机连接后重试。"
+    },
+    "speaker_unsupported": {
+      "message": "该相机配置的 go2rtc 直播流均不支持音频回传。"
+    }
+  },
   "entity": {
     "media_player": {
       "speaker": {

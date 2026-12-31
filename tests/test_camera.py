@@ -582,6 +582,24 @@ async def test_frigate_camera_webrtc_two_way_audio_live_stream(
     )
 
 
+@pytest.mark.usefixtures("capabilities")
+async def test_on_demand_keeps_idle_camera_available(hass: HomeAssistant) -> None:
+    """Zero capture FPS is expected and must not cause a background probe."""
+    config: dict[str, Any] = copy.deepcopy(TEST_CONFIG)
+    config["cameras"]["front_door"]["live"] = {
+        "mode": "on_demand",
+        "streams": {"HD": "front_door"},
+    }
+    client = _create_two_way_talk_client([BACKCHANNEL_STREAM])
+    client.async_get_config = AsyncMock(return_value=config)
+    client.async_get_stats.return_value["cameras"]["front_door"]["camera_fps"] = 0
+    camera = await _setup_two_way_audio_camera(hass, client)
+    assert camera.available
+    stream = await camera.stream_source()
+    assert stream and stream.endswith("/front_door")
+    client.async_get_go2rtc_stream.assert_not_called()
+
+
 @pytest.mark.parametrize(
     "first_response",
     [FrigateApiClientError, {"producers": [{"url": "isapi://camera"}]}],
